@@ -10,4 +10,4 @@ gem "etassia", git: "https://github.com/etassia/etassia",
 
 # The flavour smoke spec (spec/plantuml_flavor_standoc_spec.rb) converts through a
 # real Metanorma flavour; it skips when the gem is absent.
-gem "metanorma", "~> 3.0.1"
+gem "metanorma", "~> 3.5"
