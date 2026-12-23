@@ -26,10 +26,6 @@ module Metanorma
         IMAGE_ATTRS = %w[id align float title role width height alt].freeze
         IMAGES_SUBDIR = "_plantuml_images"
         MAX_NAME_LENGTH = 100
-        # Output names handed out so far, per document, so two diagrams that
-        # share a name get distinct files.
-        USED_NAMES = ::ObjectSpace::WeakMap.new
-        private_constant :USED_NAMES
 
         private
 
@@ -139,7 +135,13 @@ module Metanorma
         end
 
         def unique(document, name)
-          used = (USED_NAMES[document] ||= [])
+          # Output names handed out so far, per document, so two diagrams
+          # that share a name get distinct files. Per Ractor: the WeakMap
+          # is not shareable and a document is used in the Ractor that
+          # created it.
+          names = (::Ractor.current[:metanorma_plugin_etassia_used_names] ||=
+                     ::ObjectSpace::WeakMap.new)
+          used = (names[document] ||= [])
           candidate = name
           suffix = 1
           candidate = "#{name}_#{suffix += 1}" while used.include?(candidate)
