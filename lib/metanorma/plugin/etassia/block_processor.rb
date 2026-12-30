@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 require "asciidoctor"
-require "digest"
-require "fileutils"
+require_relative "sirena_renderer"
 
 module Metanorma
   module Plugin
@@ -12,6 +11,8 @@ module Metanorma
       # metanorma-plugin-plantuml: same block name, same format options,
       # no Java and no external renderer.
       class BlockProcessor < ::Asciidoctor::Extensions::BlockProcessor
+        include SirenaRenderer
+
         use_dsl
         named :sirena
         on_context :literal
@@ -20,8 +21,7 @@ module Metanorma
         def process(parent, reader, attrs)
           source = reader.source
 
-          svg = ::Etassia.render(source, format: "svg")
-          image_path = write_image(parent, svg, attrs)
+          image_path = render_sirena(parent.document, source, attrs)
           create_image_block(parent, image_path, attrs)
         rescue StandardError => e
           warn "etassia: #{e.message}"
@@ -29,31 +29,6 @@ module Metanorma
         end
 
         private
-
-        # Etassia renders SVG only, so the file is always SVG whatever
-        # `format` asks for. The target stays inside the images directory,
-        # which is resolved against the document directory and created.
-        def write_image(parent, svg, attrs)
-          target = attrs["target"] || "diagram_#{hex_digest(svg)}.svg"
-          outdir = images_dir(parent.document)
-          path = ::File.expand_path(target, outdir)
-          unless path.start_with?("#{outdir}#{::File::SEPARATOR}")
-            raise "target '#{target}' is outside the images directory"
-          end
-
-          ::FileUtils.mkdir_p(::File.dirname(path))
-          ::File.write(path, svg)
-          target
-        end
-
-        def images_dir(document)
-          base = ::File.expand_path(document.attr("docdir") || ".")
-          ::File.expand_path(document.attr("imagesdir") || ".", base)
-        end
-
-        def hex_digest(str)
-          ::Digest::SHA256.hexdigest(str)[0, 12]
-        end
 
         def create_image_block(parent, path, attrs)
           attrs["target"] = path
