@@ -400,8 +400,11 @@ RSpec.describe "metanorma-plugin-etassia model front end" do
       expect(xml.scan("<image ").size).to eq(2)
       expect(xml).to include("_plantuml_images/")
       expect(xml).to include('mimetype="image/svg+xml"')
+      # The [plantuml] block lands in <docdir>/_plantuml_images; the
+      # [sirena] block lands in the document's imagesdir.
       expect(Dir.glob(File.join(dir, "_plantuml_images", "*.svg")).size)
-        .to eq(2)
+        .to eq(1)
+      expect(Dir.glob(File.join(dir, "images", "*.svg")).size).to eq(1)
     end
   end
 end

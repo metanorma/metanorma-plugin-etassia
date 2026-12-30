@@ -13,8 +13,13 @@ module Metanorma
           module_function
 
           def attrlist_line(line)
-            match = /\A\[(.+)\]\s*\z/.match(line.to_s.chomp)
-            match && parse_attrlist(match[1])
+            text = line.to_s.chomp.rstrip
+            return nil unless text.start_with?("[") && text.end_with?("]")
+
+            inner = text[1...-1]
+            return nil if inner.empty?
+
+            parse_attrlist(inner)
           end
 
           # Parses the inside of a directive attribute list:
@@ -33,16 +38,33 @@ module Metanorma
           # `plantuml_image::target[attrs]`. Returns [name, target, attrs] or
           # nil.
           def block_macro(line, names)
-            match = /\A([a-z0-9_]+)::([^\[\s][^\[]*)\[(.*)\]\s*\z/.match(
-              line.to_s.chomp,
-            )
-            return nil unless match && names.include?(match[1])
+            text = line.to_s.chomp.rstrip
+            sep = text.index("::")
+            return nil unless sep
+
+            name = text[0...sep]
+            return nil unless name_token?(name) && names.include?(name)
+
+            rest = text[(sep + 2)..].to_s
+            open = rest.index("[")
+            close = rest.rindex("]")
+            return nil unless open && close && close == rest.length - 1
+
+            target = rest[0...open]
+            return nil if target.empty? || target[0].strip.empty?
 
             attrs = {}
-            split_tokens(match[3]).each do |token|
+            split_tokens(rest[(open + 1)...close]).each do |token|
               parse_attribute_token(token, attrs)
             end
-            [match[1], match[2].strip, attrs]
+            [name, target.strip, attrs]
+          end
+
+          def name_token?(text)
+            return false if text.empty?
+
+            allowed = "abcdefghijklmnopqrstuvwxyz0123456789_"
+            text.each_char.all? { |char| allowed.include?(char) }
           end
 
           def split_tokens(text)
@@ -80,11 +102,19 @@ module Metanorma
               return [nil, name ? { name => value } : {}]
             end
 
-            match = /\A([^#.]+)(.*)\z/.match(token)
-            style = match[1].strip
+            style, suffix = split_style_suffix(token)
             attrs = {}
-            merge_shorthand(attrs, match[2])
+            merge_shorthand(attrs, suffix)
             [style, attrs]
+          end
+
+          # Splits a style token at the first shorthand marker (`#` or `.`):
+          # `plantuml#id.role` -> ["plantuml", "#id.role"].
+          def split_style_suffix(token)
+            cut = [token.index("#"), token.index(".")].compact.min
+            return [token.strip, ""] unless cut
+
+            [token[0...cut].strip, token[cut..]]
           end
 
           def parse_attribute_token(token, attrs)
@@ -97,7 +127,7 @@ module Metanorma
           end
 
           def merge_shorthand(attrs, suffix)
-            suffix.to_s.scan(/[#.][^#.]+/) do |part|
+            shorthand_parts(suffix.to_s).each do |part|
               if part.start_with?("#")
                 attrs["id"] = attrs["id"] ? "#{attrs['id']}#{part[1..]}" : part[1..]
               else
@@ -106,6 +136,21 @@ module Metanorma
               end
             end
             attrs
+          end
+
+          def shorthand_parts(suffix)
+            parts = []
+            current = nil
+            suffix.each_char do |char|
+              if char == "#" || char == "."
+                parts << current if current && current.length > 1
+                current = +char
+              elsif current
+                current << char
+              end
+            end
+            parts << current if current && current.length > 1
+            parts
           end
 
           def parse_token(token)
@@ -122,10 +167,29 @@ module Metanorma
             text = value.to_s.strip
             if (text.start_with?('"') && text.end_with?('"')) ||
                 (text.start_with?("'") && text.end_with?("'"))
-              text[1..-2].to_s.gsub(/\\(["'\\])/, '\1')
+              unescape(text[1..-2].to_s)
             else
               text
             end
+          end
+
+          def unescape(text)
+            out = +""
+            escaped = false
+            escapable = ["\"", "'", "\\"]
+            text.each_char do |char|
+              if escaped
+                out << "\\" unless escapable.include?(char)
+                out << char
+                escaped = false
+              elsif char == "\\"
+                escaped = true
+              else
+                out << char
+              end
+            end
+            out << "\\" if escaped
+            out
           end
         end
       end
