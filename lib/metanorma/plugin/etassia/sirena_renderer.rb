@@ -7,10 +7,9 @@ require "etassia"
 module Metanorma
   module Plugin
     module Etassia
-      # The `sirena` block's rendering shared by the Asciidoctor processor and
-      # the Ceradoc model front end: Etassia renders SVG and the file lands
-      # inside the document's images directory. No Asciidoctor types are
-      # referenced here.
+      # The `sirena` block's rendering for the Ceradoc model front end:
+      # Etassia renders SVG and the file lands inside the document's images
+      # directory. No Asciidoctor types are referenced here.
       module SirenaRenderer
         private
 

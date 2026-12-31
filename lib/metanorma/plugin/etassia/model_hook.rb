@@ -3,8 +3,8 @@
 begin
   require "ceradoc"
 rescue LoadError
-  # The gem also serves Asciidoctor-only hosts; the model hook registers when
-  # Ceradoc is available.
+  # Ceradoc is absent: the renderer still loads, and the model hook
+  # registers when Ceradoc is available.
   nil
 end
 
@@ -20,8 +20,7 @@ module Metanorma
         CONTEXT_ATTRIBUTE = "etassia_model_document"
         # Ahead of metanorma-plugin-plantuml's model hook (priority 100): the
         # Etassia handlers take over `[plantuml]` and `plantuml_image::`
-        # whenever this gem is loaded, independent of gem load order, as the
-        # Asciidoctor override preprocessor does for the legacy path.
+        # whenever this gem is loaded, independent of gem load order.
         PRIORITY = 90
 
         class << self

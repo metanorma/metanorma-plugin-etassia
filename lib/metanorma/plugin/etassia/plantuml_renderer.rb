@@ -9,10 +9,10 @@ require_relative "plantuml_preprocessor"
 module Metanorma
   module Plugin
     module Etassia
-      # Rendering shared by the Asciidoctor processors and the Ceradoc model
-      # front end: format selection and validation, include expansion,
-      # Etassia rendering, output naming, and the image attributes of the
-      # emitted image block. No Asciidoctor types are referenced here.
+      # Rendering for the Ceradoc model front end: format selection and
+      # validation, include expansion, Etassia rendering, output naming, and
+      # the image attributes of the emitted image block. No Asciidoctor types
+      # are referenced here.
       module PlantumlRenderer
         KNOWN_FORMATS = %w[png svg pdf txt eps].freeze
         RENDERABLE_FORMATS = %w[svg].freeze
@@ -161,7 +161,25 @@ module Metanorma
           target = ::Pathname.new(::File.join(localdir, IMAGES_SUBDIR))
           target.mkpath
           base = imagesdir(document, localdir)
-          [localdir, target.relative_path_from(::Pathname.new(base)).to_s]
+          [localdir, relative_path(target.to_s, base)]
+        end
+
+        # Pathname#relative_path_from reads Pathname::SAME_PATHS, a mutable
+        # constant that a worker Ractor cannot reach (Ractor::IsolationError);
+        # the relative path is computed from the expanded path segments
+        # instead.
+        def relative_path(target, base)
+          target_parts = File.expand_path(target.to_s).split(File::SEPARATOR)
+          base_parts = File.expand_path(base.to_s).split(File::SEPARATOR)
+          return target.to_s if target_parts.first != base_parts.first
+
+          common = 0
+          common += 1 while common < target_parts.size &&
+            common < base_parts.size &&
+            target_parts[common] == base_parts[common]
+          parts = Array.new(base_parts.size - common, "..") +
+            target_parts[common, target_parts.size - common]
+          parts.empty? ? "." : File.join(*parts)
         end
 
         def localdir(document)

@@ -35,7 +35,8 @@ RSpec.describe "Ractor conformance" do
       '"Alice -> Bob: from-include"); ' \
       'pre = Metanorma::Plugin::Etassia::PlantumlPreprocessor.new([dir]); ' \
       'pre.expand("@startuml\n!include inc.puml\n@enduml")',
-      prelude: "require \"tmpdir\"\n",
+      prelude: "require \"tmpdir\"\n" \
+               "require \"metanorma/plugin/etassia/plantuml_preprocessor\"\n",
     )
 
     expect(result).to eq("@startuml\nAlice -> Bob: from-include\n@enduml")
@@ -43,8 +44,9 @@ RSpec.describe "Ractor conformance" do
 
   it "keeps the diagram output names per Ractor" do
     prelude = <<~'RUBY'
+      require "metanorma/plugin/etassia/plantuml_renderer"
       host = Class.new do
-        include Metanorma::Plugin::Etassia::PlantumlRendering
+        include Metanorma::Plugin::Etassia::PlantumlRenderer
         def unique_name(document, name)
           unique(document, name)
         end
@@ -55,7 +57,7 @@ RSpec.describe "Ractor conformance" do
 
     body = <<~RUBY
       worker_host = Class.new do
-        include Metanorma::Plugin::Etassia::PlantumlRendering
+        include Metanorma::Plugin::Etassia::PlantumlRenderer
         def unique_name(document, name)
           unique(document, name)
         end
@@ -70,34 +72,31 @@ RSpec.describe "Ractor conformance" do
     expect(result).to eq('["my_diagram", "my_diagram_2"]')
   end
 
-  it "publishes the processor configs as shareable main-Ractor-only state" do
+  it "preprocesses a disabled [plantuml] block through the model front " \
+     "end in a non-main Ractor" do
+    # Etassia.render itself reads an unshareable class ivar of the etassia
+    # gem (Etassia::Notation.@entries), so a worker cannot render a real
+    # diagram through that gem; the plugin's own source preprocessing path
+    # (document context, directive parser, fallback listing emission) must
+    # still run there.
     prelude = <<~'RUBY'
-      Metanorma::Plugin::Etassia.publish_ractor_state!
-      Metanorma::Plugin::Etassia.publish_ractor_state!
-      [
-        Metanorma::Plugin::Etassia::BlockProcessor,
-        Metanorma::Plugin::Etassia::PlantumlBlockProcessor,
-        Metanorma::Plugin::Etassia::PlantumlImageMacroProcessor,
-        Metanorma::Plugin::Etassia::PlantumlOverridePreprocessor,
-      ].each do |klass|
-        unless Ractor.shareable?(klass.config)
-          raise "#{klass} config is not shareable"
-        end
-      end
+      require "metanorma/plugin/etassia/model/source"
+      require "metanorma/plugin/etassia/model/document"
+      require "tmpdir"
     RUBY
 
-    result = in_child_ractor(
-      nil,
-      "begin; Metanorma::Plugin::Etassia.publish_ractor_state!; :published; " \
-      "rescue Ractor::IsolationError; " \
-      "[Metanorma::Plugin::Etassia::PlantumlBlockProcessor.config[:name], " \
-      "Metanorma::Plugin::Etassia::PlantumlImageMacroProcessor.config[:name], " \
-      "Metanorma::Plugin::Etassia::BlockProcessor.config[:name], " \
-      "Metanorma::Plugin::Etassia::VERSION].inspect; end",
-      prelude: prelude,
-    )
+    body = <<~RUBY
+      dir = Dir.mktmpdir
+      document = Metanorma::Plugin::Etassia::Model::Document.new(
+        base_dir: dir, docfile: File.join(dir, "doc.adoc"))
+      out = Metanorma::Plugin::Etassia::Model::Source.new(document).process(
+        ":plantuml-disabled:\n\n[plantuml]\n....\n@startuml\nA -> B\n@enduml\n....\n")
+      [out.include?("[source,plantuml]"),
+       out.include?("image::")].inspect
+    RUBY
 
-    expect(result)
-      .to eq('[:plantuml, :plantuml_image, :sirena, "0.1.0"]')
+    result = in_child_ractor(nil, body, prelude: prelude)
+
+    expect(result).to eq("[true, false]")
   end
 end

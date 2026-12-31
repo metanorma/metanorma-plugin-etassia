@@ -2,13 +2,12 @@
 
 require "spec_helper"
 
-# `plantuml_image::file.puml[]` is registered by metanorma-standoc for the
-# PlantUML JAR (PNG). With this gem loaded it renders through Etassia (SVG).
-RSpec.describe Metanorma::Plugin::Etassia::PlantumlImageMacroProcessor do
+# `plantuml_image::file.puml[]` through the model front end: the macro's
+# file is rendered by Etassia (SVG) instead of the PlantUML JAR (PNG).
+RSpec.describe "Etassia plantuml_image macro through the model front end" do
   include ConvertHelper
 
   let(:dir) { Dir.mktmpdir("plantuml-macro") }
-  let(:attributes) { { "docfile" => File.join(dir, "doc.adoc") } }
   let(:images) { File.join(dir, "_plantuml_images") }
 
   before do
@@ -18,22 +17,15 @@ RSpec.describe Metanorma::Plugin::Etassia::PlantumlImageMacroProcessor do
 
   after { FileUtils.remove_entry(dir) }
 
-  def convert(line, attrs = attributes, registry = plantuml_registry)
-    Asciidoctor.convert(line, safe: :safe, standalone: false,
-                              attributes: attrs, extension_registry: registry)
-  end
-
-  it "is the plantuml_image block macro" do
-    expect(described_class.config).to include(name: :plantuml_image)
-  end
-
   it "renders the file to an SVG named after the diagram, no PNG" do
-    html = convert("plantuml_image::m.puml[id=fig1,width=300,alt=Pic]")
+    out = expand("plantuml_image::m.puml[id=fig1,width=300,alt=Pic]", dir)
+
     expect(Dir[File.join(images, "*")].map { |f| File.basename(f) })
       .to eq(["my_diagram.svg"])
     expect(File.read(File.join(images, "my_diagram.svg"))).to include("<svg")
-    expect(html).to include("<img", "_plantuml_images/my_diagram.svg",
-                            'id="fig1"', 'width="300"', "Pic")
+    expect(out).to include("[[fig1]]")
+    expect(out).to include("image::_plantuml_images/my_diagram.svg")
+    expect(out).to include("[Pic,width=300]")
   end
 
   it "resolves !include beside the diagram file" do
@@ -41,69 +33,46 @@ RSpec.describe Metanorma::Plugin::Etassia::PlantumlImageMacroProcessor do
     File.write(File.join(dir, "sub", "inc.puml"), "Alice -> Bob: from-include")
     File.write(File.join(dir, "sub", "m2.puml"),
                "@startuml\n!include inc.puml\n@enduml")
-    convert("plantuml_image::sub/m2.puml[]")
-    svg = Dir[File.join(images, "*.svg")]
-    expect(File.read(svg.first)).to include("from-include")
+
+    out = expand("plantuml_image::sub/m2.puml[]", dir)
+
+    expect(out).to include("image::_plantuml_images/")
+    svg = Dir[File.join(images, "*.svg")].first
+    expect(File.read(svg)).to include("from-include")
   end
 
   it "warns and falls back to a listing on a bad diagram" do
-    html = nil
-    expect { html = convert("plantuml_image::bad.puml[]") }
-      .to output(/@start/).to_stderr
-    expect(html).to include("listingblock", "not a diagram")
-    expect(html).not_to include("<img")
+    out = nil
+    expect { out = expand("plantuml_image::bad.puml[]", dir) }
+      .to output(/must start with @start/).to_stderr
+
+    expect(out).to include("[source,plantuml]", "not a diagram")
+    expect(out).not_to include("image::")
   end
 
   it "warns and falls back to a listing on a missing file" do
-    html = nil
-    expect { html = convert("plantuml_image::nope.puml[]") }
+    out = nil
+    expect { out = expand("plantuml_image::nope.puml[]", dir) }
       .to output(/nope\.puml/).to_stderr
-    expect(html).to include("listingblock", "nope.puml")
+
+    expect(out).to include("[source,plantuml]", "nope.puml")
   end
 
   it "falls back when processing is disabled" do
-    html = nil
+    out = nil
     expect do
-      html = convert("plantuml_image::m.puml[]",
-                     attributes.merge("plantuml-disabled" => ""))
-    end.to output(/disabled/).to_stderr
-    expect(html).not_to include("<img")
+      out = expand(":plantuml-disabled:\n\nplantuml_image::m.puml[]", dir)
+    end.to output(/PlantUML processing disabled/).to_stderr
+
+    expect(out).not_to include("image::")
+    expect(out).to include("[source,plantuml]", "@startsalt")
   end
 
   it "reports a format Etassia cannot render" do
-    html = nil
-    expect { html = convert("plantuml_image::m.puml[format=png]") }
+    out = nil
+    expect { out = expand("plantuml_image::m.puml[format=png]", dir) }
       .to output(/SVG only/).to_stderr
-    expect(html).not_to include("<img")
-  end
 
-  it "is registered by the gem's default extension group" do
-    registry = Asciidoctor::Extensions.create
-    Asciidoctor::Extensions.groups.each_value { |g| registry.instance_exec(&g) }
-    expect(registry.find_block_macro_extension("plantuml_image")).not_to be_nil
-  end
-
-  context "when a rival registered the same macro later" do
-    let(:rival) do
-      Class.new(Asciidoctor::Extensions::BlockMacroProcessor) do
-        use_dsl
-        named :plantuml_image
-        def process(parent, target, _attrs)
-          create_paragraph(parent, "RIVAL:#{target}", {})
-        end
-      end
-    end
-
-    it "still renders through Etassia" do
-      later = rival
-      registry = Asciidoctor::Extensions.create do
-        block_macro Metanorma::Plugin::Etassia::PlantumlImageMacroProcessor
-        block_macro later
-        preprocessor Metanorma::Plugin::Etassia::PlantumlOverridePreprocessor
-      end
-      html = convert("plantuml_image::m.puml[]", attributes, registry)
-      expect(html).to include("_plantuml_images/my_diagram.svg")
-      expect(html).not_to include("RIVAL:")
-    end
+    expect(out).not_to include("image::")
   end
 end

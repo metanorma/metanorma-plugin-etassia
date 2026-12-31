@@ -25,7 +25,10 @@ module Metanorma
           BLOCK_STYLES = %w[plantuml sirena].freeze
           BLOCK_MACROS = %w[plantuml_image].freeze
           NAMED_IMAGE_ATTRS = %w[align float role width height].freeze
-          DELIMITER = /\A([.\-*_=+\/])\1{3,}\z/
+          # Only literal/verbatim blocks are opaque to the scanner; the
+          # content of compound blocks (example ====, sidebar ****, quote
+          # ____, open --) is parsed, so directives inside them expand.
+          DELIMITER = /\A([.\-+\/])\1{3,}\z/
           TABLE_DELIMITER = /\A[|,:!]={3,}\z/
           ATTRIBUTE_ENTRY = /\A:(!?[A-Za-z0-9_][\w-]*!?):(?:[ \t]+(.*?))?\s*\z/
 
@@ -129,16 +132,13 @@ module Metanorma
           def opening_delimiter(stripped)
             return nil if stripped.empty?
             return stripped if TABLE_DELIMITER.match?(stripped)
-            return "--" if stripped == "--"
 
             match = DELIMITER.match(stripped)
             match && match[0]
           end
 
           def closing_delimiter?(stripped, delimiter)
-            if delimiter == "--"
-              stripped == "--"
-            elsif TABLE_DELIMITER.match?(delimiter)
+            if TABLE_DELIMITER.match?(delimiter)
               stripped.match?(/\A#{Regexp.escape(delimiter[0])}={3,}\z/)
             else
               char = delimiter[0]

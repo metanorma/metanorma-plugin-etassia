@@ -1,27 +1,24 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
+require "metanorma"
+require "metanorma/document/builder"
+require "metanorma/document/builder/source"
 
-begin
-  require "metanorma-standoc"
-rescue LoadError
-  nil
-end
-
-# The swap for real: the Metanorma standoc flavour loads
-# metanorma-plugin-plantuml and registers its `[plantuml]` handler itself,
-# after this gem. With no edit to the document, the block still renders
-# through Etassia (no PlantUML processing-instruction in the output, and no
-# Java involved).
-RSpec.describe "Metanorma flavour with metanorma-plugin-etassia loaded",
-               skip: (defined?(Metanorma::Standoc::Converter) ? false : "metanorma-standoc not installed") do
+# The real flavour: metanorma compiles a document with an unchanged
+# `[plantuml]` block through the model front end, where this gem's
+# before_parse hook (priority 90) expands it through Etassia (no PlantUML
+# processing-instruction in the output, and no Java involved).
+RSpec.describe "Metanorma model-front-end compile with " \
+               "metanorma-plugin-etassia loaded" do
   let(:dir) { Dir.mktmpdir("plantuml-flavor") }
+  let(:docfile) { File.join(dir, "doc.adoc") }
   let(:adoc) do
     <<~ADOC
       = Doc
       :nodoc:
       :no-isobib:
-      :docfile: #{dir}/doc.adoc
       :imagesdir: images
 
       == Clause
@@ -40,12 +37,17 @@ RSpec.describe "Metanorma flavour with metanorma-plugin-etassia loaded",
   after { FileUtils.remove_entry(dir) }
 
   it "renders an unchanged [plantuml] block through Etassia" do
-    xml = Asciidoctor.convert(adoc, backend: :standoc, safe: :safe,
-                                    standalone: true)
+    File.write(docfile, adoc)
+    compile = Metanorma::Compile.new
+    compile.compile(docfile, type: :standoc, frontend: :model,
+                            extension_keys: [:xml], agree_to_terms: true,
+                            install_fonts: false)
+
+    expect(compile.errors).to be_empty
+    xml = File.read(File.join(dir, "doc.xml"))
     svg = Dir[File.join(dir, "_plantuml_images", "*.svg")]
     expect(svg.size).to eq(1)
-    expect(File.read(svg.first)).to include('baseProfile="tiny"')
-                                .and include(">hi</text>")
+    expect(File.read(svg.first)).to include("<svg", ">hi</text>")
     expect(xml).to include("_plantuml_images/")
     expect(xml).not_to include("<?plantuml")
   end
