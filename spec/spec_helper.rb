@@ -1,5 +1,6 @@
 require "metanorma/plugin/etassia"
-require "asciidoctor"
+require "metanorma/plugin/etassia/model/document"
+require "metanorma/plugin/etassia/model/source"
 require "fileutils"
 Dir[File.join(__dir__, "support", "*.rb")].each { |f| require f }
 

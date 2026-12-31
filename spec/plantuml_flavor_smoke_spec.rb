@@ -3,7 +3,7 @@
 require "spec_helper"
 
 # Plugin swap: a document written for metanorma-plugin-plantuml (the
-# bpg-tagged-pdf-syntax SE_Caption section, verbatim) converts with this
+# bpg-tagged-pdf-syntax SE_Caption section, verbatim) expands with this
 # plugin's `[plantuml]` handler and no edit to the document.
 RSpec.describe "drop-in swap for metanorma-plugin-plantuml" do
   include ConvertHelper
@@ -16,12 +16,11 @@ RSpec.describe "drop-in swap for metanorma-plugin-plantuml" do
   after { FileUtils.remove_entry(dir) }
 
   it "renders every [plantuml] block of an existing document to an svg" do
-    html = convert_adoc(source, "docfile" => File.join(dir, "doc.adoc"),
-                                "imagesdir" => "images",
-                                "plantuml-image-format" => "svg")
+    out = expand(source, dir, "imagesdir" => "images",
+                             "plantuml-image-format" => "svg")
     blocks = source.scan(/^\[plantuml\]$/).size
     expect(blocks).to be >= 2
-    expect(html.scan(%r{<img src="[^"]*_plantuml_images/[^"]+\.svg"}).size)
+    expect(out.scan(%r{^image::[^\[]*_plantuml_images/[^\[]+\.svg}).size)
       .to eq(blocks)
     expect(Dir[File.join(dir, "_plantuml_images", "*.svg")].size)
       .to eq(blocks)

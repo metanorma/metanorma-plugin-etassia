@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "asciidoctor"
 require "fileutils"
 require "pathname"
 require "etassia"
@@ -10,16 +9,11 @@ require_relative "plantuml_preprocessor"
 module Metanorma
   module Plugin
     module Etassia
-      # What the `[plantuml]` block and the `plantuml_image::file.puml[]`
-      # block macro share: format selection, include expansion, Etassia
-      # rendering, output naming and the emitted image block. The host class
-      # is an Asciidoctor processor (it supplies `create_image_block` and
-      # `create_listing_block`).
-      #
-      # Etassia renders SVG only, so `png`, `pdf`, `txt` and `eps` requests are
-      # reported and the block falls back to a PlantUML listing, exactly like
-      # any other render failure.
-      module PlantumlRendering
+      # Rendering for the Ceradoc model front end: format selection and
+      # validation, include expansion, Etassia rendering, output naming, and
+      # the image attributes of the emitted image block. No Asciidoctor types
+      # are referenced here.
+      module PlantumlRenderer
         KNOWN_FORMATS = %w[png svg pdf txt eps].freeze
         RENDERABLE_FORMATS = %w[svg].freeze
         DEFAULT_FORMAT = "svg"
@@ -29,31 +23,16 @@ module Metanorma
 
         private
 
-        # Renders `source` and returns the image block; any failure warns and
-        # returns a PlantUML listing of `fallback_text` instead.
-        # @param extra_dirs [Array<String>] further include directories
-        def render_block(parent, source, attrs, fallback_text: source,
-                         extra_dirs: [])
-          if parent.document.attr("plantuml-disabled")
-            return abort(parent, fallback_text, attrs,
-                         "PlantUML processing disabled")
-          end
-
-          formats = renderable(parse_formats(attrs, parent.document))
+        # Renders +source+ in every renderable format requested and returns
+        # the image block attributes (target, data-formats, data-files).
+        def render_plantuml(document, source, attrs, extra_dirs: [])
+          formats = renderable(parse_formats(attrs, document))
           validate_source(source)
-          stem = base_name(parent.document, source)
-          image_block(parent, attrs, formats.map do |format|
-            generate_file(parent, source, format, attrs, stem, extra_dirs)
-          end, formats)
-        rescue StandardError => e
-          abort(parent, fallback_text, attrs, e.message)
-        end
-
-        def abort(parent, text, attrs, message)
-          warn message
-          listing_attrs = attrs.reject { |k, _| k.to_s.match?(/^\d+$/) }
-          listing_attrs["language"] = "plantuml"
-          create_listing_block(parent, text, listing_attrs)
+          stem = base_name(document, source)
+          files = formats.map do |format|
+            generate_file(document, source, format, attrs, stem, extra_dirs)
+          end
+          image_attrs(attrs, files, formats)
         end
 
         def parse_formats(attrs, document)
@@ -72,7 +51,9 @@ module Metanorma
         # Drops (with a warning) the formats Etassia cannot produce so the
         # others still render; raises when none is left.
         def renderable(formats)
-          kept, dropped = formats.partition { |f| RENDERABLE_FORMATS.include?(f) }
+          kept, dropped = formats.partition do |f|
+            RENDERABLE_FORMATS.include?(f)
+          end
           dropped.each { |f| warn unsupported(f) } unless kept.empty?
           raise unsupported(dropped.first) if kept.empty?
 
@@ -87,12 +68,14 @@ module Metanorma
           format.to_s.strip.downcase
         end
 
-        def generate_file(parent, source, format, attrs, stem, extra_dirs)
-          raise unsupported(format) unless RENDERABLE_FORMATS.include?(format)
+        def generate_file(document, source, format, attrs, stem, extra_dirs)
+          unless RENDERABLE_FORMATS.include?(format)
+            raise unsupported(format)
+          end
 
-          svg = ::Etassia.render(preprocess(source, parent.document, attrs,
+          svg = ::Etassia.render(preprocess(source, document, attrs,
                                            extra_dirs))
-          localdir, relative = output_dirs(parent.document)
+          localdir, relative = output_dirs(document)
           filename = "#{stem}.#{format}"
           ::File.write(::File.join(localdir, IMAGES_SUBDIR, filename), svg)
           ::File.join(relative, filename)
@@ -116,7 +99,9 @@ module Metanorma
 
         def validate_source(source)
           match = source.match(/^@start(\w+)/i)
-          raise "PlantUML content must start with @start... directive!" if match.nil?
+          unless match
+            raise "PlantUML content must start with @start... directive!"
+          end
 
           return if source.downcase.include?("@end#{match[1].downcase}")
 
@@ -129,7 +114,9 @@ module Metanorma
         def base_name(document, source)
           name = sanitize(::Etassia::Notation::PlantUML::DiagramName
                             .read(source).to_s)
-          return "plantuml_#{Time.now.strftime('%Y%m%d_%H%M%S_%L')}" if name.empty?
+          if name.empty?
+            return "plantuml_#{Time.now.strftime('%Y%m%d_%H%M%S_%L')}"
+          end
 
           unique(document, name)
         end
@@ -166,12 +153,33 @@ module Metanorma
         # subdir's path relative to the document's imagesdir].
         def output_dirs(document)
           localdir = localdir(document)
-          raise "Destination directory #{localdir} not writable for PlantUML!" unless ::File.writable?(localdir)
+          unless ::File.writable?(localdir)
+            raise "Destination directory #{localdir} not writable for " \
+                  "PlantUML!"
+          end
 
           target = ::Pathname.new(::File.join(localdir, IMAGES_SUBDIR))
           target.mkpath
           base = imagesdir(document, localdir)
-          [localdir, target.relative_path_from(::Pathname.new(base)).to_s]
+          [localdir, relative_path(target.to_s, base)]
+        end
+
+        # Pathname#relative_path_from reads Pathname::SAME_PATHS, a mutable
+        # constant that a worker Ractor cannot reach (Ractor::IsolationError);
+        # the relative path is computed from the expanded path segments
+        # instead.
+        def relative_path(target, base)
+          target_parts = File.expand_path(target.to_s).split(File::SEPARATOR)
+          base_parts = File.expand_path(base.to_s).split(File::SEPARATOR)
+          return target.to_s if target_parts.first != base_parts.first
+
+          common = 0
+          common += 1 while common < target_parts.size &&
+            common < base_parts.size &&
+            target_parts[common] == base_parts[common]
+          parts = Array.new(base_parts.size - common, "..") +
+            target_parts[common, target_parts.size - common]
+          parts.empty? ? "." : File.join(*parts)
         end
 
         def localdir(document)
@@ -188,7 +196,7 @@ module Metanorma
           ::File.expand_path(dir, localdir)
         end
 
-        def image_block(parent, attrs, files, formats)
+        def image_attrs(attrs, files, formats)
           through = IMAGE_ATTRS.each_with_object({}) do |key, memo|
             memo[key] = attrs[key] if attrs.key?(key)
           end
@@ -197,7 +205,7 @@ module Metanorma
             through["data-formats"] = formats.join(",")
             through["data-files"] = files.join(",")
           end
-          create_image_block(parent, through)
+          through
         end
       end
     end

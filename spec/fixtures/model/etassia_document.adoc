@@ -1,0 +1,23 @@
+= Etassia Model Document
+:docnumber: 123
+:copyright-year: 2026
+:copyright-holder: Acme
+:imagesdir: images
+:data-uri-image: false
+
+== Scope
+
+[plantuml,width=300,alt="PlantUML diagram"]
+....
+@startsalt
+{
+    hi
+}
+@endsalt
+....
+
+[sirena,width=200,alt="Sirena diagram"]
+....
+graph TD
+  A-->B
+....

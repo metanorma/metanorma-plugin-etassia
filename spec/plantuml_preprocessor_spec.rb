@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "tmpdir"
+require "metanorma/plugin/etassia/plantuml_preprocessor"
 
 RSpec.describe Metanorma::Plugin::Etassia::PlantumlPreprocessor do
   let(:dir) { Dir.mktmpdir("plantuml-pre") }

@@ -5,15 +5,14 @@ require "rexml/document"
 
 # Ports metanorma-plugin-plantuml's fixture corpus
 # (spec/fixtures/corpus/*.puml, copied verbatim; the includes/ directory holds
-# the files some fixtures `!include`).
+# the files some fixtures `!include`) through the model front end.
 #
 # Every fixture is in exactly one of two tables. RENDERED fixtures must give
 # an image holding valid SVG (and, where listed, the key text). NOT_APPLICABLE
 # fixtures need something Etassia does not set out to provide, stated per
 # fixture; the drop-in contract for them is a warning and the upstream-style
 # source listing, never an exception.
-RSpec.describe Metanorma::Plugin::Etassia::PlantumlBlockProcessor,
-               "upstream fixture corpus" do
+RSpec.describe "Etassia upstream fixture corpus through the model front end" do
   include ConvertHelper
 
   corpus_dir = File.expand_path("fixtures/corpus", __dir__)
@@ -96,7 +95,6 @@ RSpec.describe Metanorma::Plugin::Etassia::PlantumlBlockProcessor,
   }.freeze
 
   let(:dir) { Dir.mktmpdir("plantuml-corpus") }
-  let(:attrs) { { "docfile" => File.join(dir, "doc.adoc") } }
   let(:block) do
     includes = "#{corpus_dir};#{File.join(corpus_dir, 'includes')}"
     lambda do |source|
@@ -116,9 +114,11 @@ RSpec.describe Metanorma::Plugin::Etassia::PlantumlBlockProcessor,
 
   rendered.each do |name, text|
     it "renders #{name} through Etassia" do
-      html = convert_adoc(block.call(File.read(File.join(corpus_dir, "#{name}.puml"))), attrs)
-      svg_path = File.join(dir, html[/src="([^"]+\.svg)"/, 1])
-      svg = File.read(svg_path)
+      out = expand(block.call(File.read(File.join(corpus_dir,
+                                                  "#{name}.puml"))), dir)
+      target = out[/^image::([^\[]+)\[/, 1]
+      expect(target).not_to be_nil
+      svg = File.read(File.join(dir, target))
 
       expect(REXML::Document.new(svg).root.name).to eq("svg")
       expect(svg).to include(text) if text
@@ -127,11 +127,12 @@ RSpec.describe Metanorma::Plugin::Etassia::PlantumlBlockProcessor,
 
   not_applicable.each do |name, reason|
     it "lists #{name} (#{reason})" do
-      html = nil
+      out = nil
       expect do
-        html = convert_adoc(block.call(File.read(File.join(corpus_dir, "#{name}.puml"))), attrs)
+        out = expand(block.call(File.read(File.join(corpus_dir,
+                                                    "#{name}.puml"))), dir)
       end.to output(/\S/).to_stderr
-      expect(html).to include("<pre")
+      expect(out).to include("[source,plantuml]")
     end
   end
 end

@@ -13,25 +13,23 @@ RSpec.describe "metanorma-plugin-etassia gem entry point" do
   it "loads the plugin when required by gem name" do
     out, status = run_ruby(<<~RUBY)
       require "metanorma-plugin-etassia"
-      puts defined?(Metanorma::Plugin::Etassia::PlantumlBlockProcessor).inspect
+      puts [
+        defined?(Metanorma::Plugin::Etassia::ModelHook),
+        Metanorma::Plugin::Etassia::VERSION,
+      ].inspect
     RUBY
 
     expect(status).to be_success, out
-    expect(out.lines.last.strip).to eq('"constant"')
+    expect(out.lines.last.strip).to eq('["constant", "0.1.0"]')
   end
 
-  it "renders a [plantuml] block through Etassia after a gem-name require" do
+  it "loads the gem without Asciidoctor" do
     out, status = run_ruby(<<~RUBY)
       require "metanorma-plugin-etassia"
-      require "asciidoctor"
-      require "tmpdir"
-      Dir.chdir(Dir.mktmpdir)
-      html = Asciidoctor.convert("[plantuml]\\n....\\n@startuml\\nA -> B\\n@enduml\\n....\\n", safe: :unsafe)
-      svg = Dir["_plantuml_images/*.svg"].map { |f| File.read(f) }.join
-      puts html.include?("_plantuml_images/") && svg.include?("<svg") && !svg.include?("<?plantuml")
+      puts defined?(::Asciidoctor).inspect
     RUBY
 
     expect(status).to be_success, out
-    expect(out.lines.last.strip).to eq("true")
+    expect(out.lines.last.strip).to eq("nil")
   end
 end

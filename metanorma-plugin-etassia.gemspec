@@ -24,7 +24,6 @@ Gem::Specification.new do |spec|
     .reject { |f| f.match(%r{\A(?:(?:test|spec|features)/|\.)}) }
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "asciidoctor", "~> 2.0"
   spec.add_dependency "etassia", ">= 0.1.0"
 
   spec.add_development_dependency "rake"
